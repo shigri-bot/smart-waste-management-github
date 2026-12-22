@@ -1,0 +1,30 @@
+# Full stack:  docker compose up --build
+# then:        docker compose exec backend node src/migrations/seed.js
+# Put JWT_SECRET (32+ chars) and AI_SERVICE_KEY in a .env file next to this compose file.
+# Database only (local development):  docker compose up -d db
+services:
+  db:
+    image: mongo:7
+    ports: ["27017:27017"]
+    volumes: [mongodata:/data/db]
+    healthcheck: { test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"], interval: 5s, retries: 12 }
+  ai-service:
+    build: ./ai-service
+    environment: { AI_SERVICE_KEY: "${AI_SERVICE_KEY:?set AI_SERVICE_KEY}", MODEL_DIR: /app/trained_models }
+    volumes: [models:/app/trained_models]
+  backend:
+    build: { context: ., dockerfile: backend/Dockerfile }
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      NODE_ENV: development
+      MONGODB_URI: mongodb://db:27017/smart_waste
+      JWT_SECRET: "${JWT_SECRET:?set JWT_SECRET (32+ chars)}"
+      AI_SERVICE_URL: http://ai-service:8000
+      AI_SERVICE_KEY: "${AI_SERVICE_KEY}"
+      CLIENT_ORIGIN: http://localhost:8080
+    ports: ["5000:5000"]
+  frontend:
+    build: ./frontend
+    depends_on: [backend]
+    ports: ["8080:80"]
+volumes: { mongodata: {}, models: {} }

@@ -1,0 +1,19 @@
+{
+  "name": "smart-waste-management",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "setup": "npm --prefix backend install && npm --prefix frontend install",
+    "doctor": "npm --prefix backend run doctor",
+    "db:prepare": "npm --prefix backend run migrate && npm --prefix backend run seed",
+    "backend": "npm --prefix backend start",
+    "frontend": "npm --prefix frontend run dev",
+    "ai": "cd ai-service && python run.py",
+    "simulate": "node iot/esp32/simulator/simulator.js --interval 10 --speed 60",
+    "test": "npm --prefix backend test && npm --prefix frontend test && cd ai-service && python -m unittest discover -s tests",
+    "e2e": "cd e2e && npx playwright test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

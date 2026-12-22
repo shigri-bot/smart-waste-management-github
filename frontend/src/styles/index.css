@@ -1,0 +1,56 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: 246 245 240; --surface: 255 255 255; --ink: 35 40 43; --muted: 98 107 111; --line: 227 225 216; --tint: 238 242 236;
+  --forest: 20 52 43; --emerald: 24 140 96;
+  --st-low: 94 140 125; --st-normal: 40 150 100; --st-half: 190 150 20; --st-nearly_full: 214 123 20;
+  --st-full: 205 75 40; --st-critical: 160 25 50; --st-offline: 120 126 132;
+}
+.dark {
+  --bg: 13 22 19; --surface: 21 34 29; --ink: 230 235 229; --muted: 146 162 154; --line: 41 58 51; --tint: 27 44 37;
+  --forest: 9 24 20; --emerald: 52 190 134;
+  --st-low: 120 170 152; --st-normal: 60 185 125; --st-half: 220 180 50; --st-nearly_full: 240 150 50;
+  --st-full: 240 105 70; --st-critical: 235 80 105; --st-offline: 150 156 162;
+}
+html { color-scheme: light; } .dark html, html.dark { color-scheme: dark; }
+body { @apply bg-bg text-ink font-sans antialiased; }
+h1, h2, h3 { @apply font-display tracking-tight; }
+:focus-visible { outline: 2px solid rgb(var(--emerald)); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+@layer components {
+  .card { @apply bg-surface border border-line rounded-lg; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-md px-3.5 py-2 text-sm font-medium border border-line bg-surface text-ink hover:bg-tint disabled:opacity-50 disabled:cursor-not-allowed transition-colors; }
+  .btn-primary { @apply border-transparent bg-emerald text-white hover:brightness-110; }
+  .dark .btn-primary { @apply text-forest; }
+  .btn-danger { @apply border-transparent text-white; background: rgb(var(--st-critical)); }
+  .btn-sm { @apply px-2.5 py-1 text-xs; }
+  .input { @apply w-full rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-muted; }
+  .label { @apply block text-sm font-medium mb-1; }
+  .badge { @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium; color: rgb(var(--c)); background: rgb(var(--c) / 0.13); }
+  .badge::before { content: ''; width: 6px; height: 6px; border-radius: 9999px; background: rgb(var(--c)); }
+  .th { @apply text-left text-xs font-medium text-muted px-3 py-2.5 border-b border-line whitespace-nowrap; }
+  .td { @apply px-3 py-2.5 text-sm border-b border-line/60; }
+  .navlink { @apply flex items-center gap-3 rounded-md px-3 py-2 text-sm text-white/70 hover:text-white hover:bg-white/10; }
+  .navlink.active { @apply bg-white/15 text-white font-medium; }
+  .skeleton { @apply rounded-md bg-line/70 animate-pulse; }
+}
+.st-low { --c: var(--st-low); } .st-normal { --c: var(--st-normal); } .st-half { --c: var(--st-half); }
+.st-nearly_full { --c: var(--st-nearly_full); } .st-full { --c: var(--st-full); } .st-critical { --c: var(--st-critical); } .st-offline { --c: var(--st-offline); }
+.pr-low { --c: var(--st-low); } .pr-medium { --c: var(--st-half); } .pr-high { --c: var(--st-nearly_full); } .pr-critical { --c: var(--st-critical); }
+.tone-ok { --c: var(--st-normal); } .tone-warn { --c: var(--st-nearly_full); } .tone-bad { --c: var(--st-critical); } .tone-neutral { --c: var(--st-offline); } .tone-info { --c: var(--emerald); }
+
+/* Bin gauge - the signature element: a bin that fills with the real measured level. */
+.gauge { position: relative; width: 44px; height: 64px; border: 2px solid rgb(var(--c)); border-top-width: 5px; border-radius: 3px 3px 9px 9px; overflow: hidden; background: rgb(var(--c) / 0.07); }
+.gauge > i { position: absolute; left: 0; right: 0; bottom: 0; background: rgb(var(--c) / 0.75); transition: height .6s ease; }
+.leaflet-container { font-family: inherit; border-radius: 0.5rem; z-index: 0; }
+.pin { width: 22px; height: 22px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: rgb(var(--c)); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+.pin.sq { border-radius: 4px; transform: none; }
+
+@media print {
+  aside, header, nav, .no-print { display: none !important; }
+  main { padding: 0 !important; } body { background: #fff; color: #000; }
+  .card { border-color: #ccc; break-inside: avoid; }
+}
