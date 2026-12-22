@@ -1,0 +1,21 @@
+const express = require('express');
+const helmet = require('helmet');
+const cors = require('cors');
+const morgan = require('morgan');
+const swaggerUi = require('swagger-ui-express');
+const cfg = require('./config/env');
+const { apiLimiter, sanitizeBody } = require('./middleware/security');
+const { notFound, errorHandler } = require('./middleware/error');
+
+const app = express();
+app.set('trust proxy', 1);
+app.use(helmet());
+app.use(cors({ origin: cfg.clientOrigin, credentials: true }));
+app.use(express.json({ limit: '100kb' }));
+app.use(sanitizeBody);
+if (cfg.env !== 'test') app.use(morgan(cfg.env === 'production' ? 'combined' : 'dev'));
+app.use('/api/docs', helmet({ contentSecurityPolicy: false }), swaggerUi.serve, swaggerUi.setup(require('./config/swagger')));
+app.use('/api', apiLimiter, require('./routes'));
+app.use(notFound);
+app.use(errorHandler);
+module.exports = app;
