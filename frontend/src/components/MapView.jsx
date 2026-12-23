@@ -3,6 +3,7 @@ import { MapContainer, TileLayer, Marker, Popup, Polyline, CircleMarker } from '
 import L from 'leaflet';
 import { Link } from 'react-router-dom';
 import { STATUS_LABEL, ago } from '../utils/format';
+import { sourceOf } from '../utils/tracking';
 
 const ROUTE_COLORS = ['#1f9d6b', '#2f6fd0', '#c2410c', '#7c3aed', '#0e7490'];
 const pin = (status, sq) => L.divIcon({ className: '', html: `<div class="pin st-${status} ${sq ? 'sq' : ''}"></div>`, iconSize: [22, 22], iconAnchor: [11, 22], popupAnchor: [0, -20] });
@@ -35,7 +36,7 @@ export default function MapView({ bins = [], vehicles = [], routes = [], depot, 
         </Marker>))}
       {vehicles.filter((v) => v.last_lat != null).map((v) => (
         <Marker key={`v${v.id}`} position={[Number(v.last_lat), Number(v.last_lng)]} icon={pin('normal', true)}>
-          <Popup><strong>{v.reg_number}</strong><br />{v.location_source === 'simulated' ? 'SIMULATED position' : 'GPS position'} · {ago(v.last_location_at)}</Popup>
+          <Popup><strong>{v.reg_number}</strong><br />{sourceOf(v.location_source).label} position · {ago(v.last_location_at)}</Popup>
         </Marker>))}
     </MapContainer>
   );

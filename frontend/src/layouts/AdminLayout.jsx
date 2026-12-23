@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { Bell, LayoutDashboard, Trash2, Activity, Users, Truck, Route as RouteIcon, Brain, CalendarDays, ClipboardCheck, BellRing,
-  BarChart3, Settings as Cog, LogOut, Menu, Moon, Sun, Search, Map as MapIcon, ShieldCheck } from 'lucide-react';
+  BarChart3, Navigation, Settings as Cog, LogOut, Menu, Moon, Sun, Search, Map as MapIcon, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useSocket, useSocketEvent } from '../context/SocketContext';
@@ -14,7 +14,7 @@ import { PAGE_PERM, roleLabel } from '../utils/nav';
 const NAV = [
   ['/admin', 'Overview', LayoutDashboard, true], ['/admin/bins', 'Bin Management', Trash2], ['/admin/monitoring', 'Live Monitoring', Activity],
   ['/admin/map', 'Interactive Map', MapIcon], ['/admin/employees', 'Employees', Users], ['/admin/vehicles', 'Vehicles', Truck],
-  ['/admin/routes', 'Collection Routes', RouteIcon], ['/admin/predictions', 'AI Predictions', Brain], ['/admin/schedules', 'Collection Schedules', CalendarDays],
+  ['/admin/tracking', 'Vehicle Tracking', Navigation], ['/admin/routes', 'Collection Routes', RouteIcon], ['/admin/predictions', 'AI Predictions', Brain], ['/admin/schedules', 'Collection Schedules', CalendarDays],
   ['/admin/collections', 'Waste Collection', ClipboardCheck], ['/admin/alerts', 'Alerts & Notifications', BellRing],
   ['/admin/reports', 'Reports & Analytics', BarChart3], ['/admin/users', 'Users & Access', ShieldCheck], ['/admin/settings', 'Settings', Cog],
 ];

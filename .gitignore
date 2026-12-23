@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+.venv/
+__pycache__/
+trained_models/
+# secrets
+iot/esp32/**/config.h
+iot/esp32/simulator/devices.json
+iot/gateway/devices.json

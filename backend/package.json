@@ -8,7 +8,8 @@
     "dev": "node --watch src/server.js",
     "migrate": "node src/migrations/migrate.js",
     "seed": "node src/migrations/seed.js",
-    "test": "node --test src/tests/",
+    "test": "node --test",
+    "sim:trackers": "node src/migrations/add-sim-trackers.js",
     "doctor": "node src/migrations/doctor.js",
     "smoke": "node scripts/smoke-controllers.js"
   },
@@ -20,16 +21,19 @@
     "express-rate-limit": "^7.4.0",
     "helmet": "^7.1.0",
     "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.5.1",
     "morgan": "^1.10.0",
+    "mqtt": "^5.9.1",
     "nodemailer": "^6.9.14",
     "socket.io": "^4.7.5",
     "swagger-ui-express": "^5.0.1",
     "twilio": "^5.2.2",
-    "zod": "^3.23.8",
-    "mongoose": "^8.5.1",
-    "mqtt": "^5.9.1"
+    "zod": "^3.23.8"
   },
   "engines": {
     "node": ">=18"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.4"
   }
 }

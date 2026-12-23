@@ -31,17 +31,37 @@ const bin = z.object({
     { message: 'Thresholds must satisfy warning < full <= critical', path: ['warning_threshold'] });
 
 const sensorCreate = z.object({
-  device_id: z.string().trim().min(3).max(40), bin_id: optId, is_simulated: z.boolean().default(false),
+  device_id: z.string().trim().min(3).max(40), bin_id: optId, vehicle_id: optId, is_simulated: z.boolean().default(false),
+  device_type: z.enum(['bin_sensor', 'gps_tracker']).default('bin_sensor'),
 });
 const sensorData = z.object({
   deviceId: z.string().min(1).max(40),
-  distance: z.coerce.number().min(2, 'below sensor minimum range').max(400, 'beyond sensor range'),
+  distance: z.coerce.number().min(2, 'below sensor minimum range').max(400, 'beyond sensor range').optional(),
+  sensorError: z.boolean().optional(),                        // the node is alive but the ultrasonic sensor gave no echo
+  battery: z.coerce.number().min(0).max(100).optional(),
+  temperature: z.coerce.number().min(-40).max(125).optional(),
   wasteLevel: z.coerce.number().min(0).max(100).optional(),
   timestamp: z.string().datetime().optional(),
   rssi: z.coerce.number().min(-120).max(0).optional(),       // Wi-Fi signal strength in dBm
   firmware: z.string().max(30).optional(),
   uptime: z.coerce.number().min(0).optional(),               // seconds since boot
-});
+}).refine((b) => b.distance !== undefined || b.sensorError === true, { message: 'Required', path: ['distance'] });
+
+// z.number() (not coerce): null or "" must never silently become coordinate 0.
+const vehicleTelemetry = z.object({
+  deviceId: z.string().min(1).max(40),
+  vehicleId: z.string().max(40).optional(),                   // optional cross-check: registration number or id
+  fix: z.boolean().default(true),                             // false = heartbeat without a GPS fix
+  latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional(),
+  speed: z.number().min(0).max(200).optional(),               // km/h
+  accuracy: z.number().min(0).max(10000).optional(),          // metres
+  satellites: z.number().int().min(0).max(80).optional(), hdop: z.number().min(0).max(100).optional(),
+  heading: z.number().min(0).max(360).optional(),
+  timestamp: z.string().datetime().optional(),
+  battery: z.number().min(0).max(100).optional(), rssi: z.number().min(-130).max(0).optional(),
+  firmware: z.string().max(30).optional(), uptime: z.number().min(0).optional(),
+}).refine((b) => !b.fix || (b.latitude !== undefined && b.longitude !== undefined), { message: 'latitude and longitude are required when fix is true', path: ['latitude'] })
+  .refine((b) => !b.fix || !(b.latitude === 0 && b.longitude === 0), { message: '0,0 means the GPS has no fix', path: ['latitude'] });
 
 const employee = z.object({
   full_name: z.string().trim().min(2).max(120), email: z.string().trim().toLowerCase().email(),
@@ -56,7 +76,7 @@ const vehicle = z.object({
   status: z.enum(['available', 'assigned', 'on_route', 'maintenance', 'inactive']).default('available'),
   notes: z.string().max(500).optional().nullable(),
 });
-const vehicleLocation = z.object({ latitude: z.coerce.number().min(-90).max(90), longitude: z.coerce.number().min(-180).max(180) });
+const vehicleLocation = z.object({ latitude: z.coerce.number().min(-90).max(90), longitude: z.coerce.number().min(-180).max(180), accuracy: z.coerce.number().min(0).optional() });
 
 const schedule = z.object({
   collection_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), time_slot_id: optId,
@@ -102,7 +122,7 @@ const maintenance = z.object({
   cost: z.coerce.number().min(0).max(1e9).optional(), performed_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), next_due_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
   set_status: z.enum(['available', 'maintenance', 'inactive']).optional(),
 });
-const sensorToggle = z.object({ is_active: z.boolean() });
+const sensorToggle = z.object({ is_active: z.boolean().optional(), bin_id: optId, vehicle_id: optId });
 
-module.exports = { refreshBody, collCreate, collReschedule, maintenance, sensorToggle, register, userCreate, userUpdate, userApprove, userPassword, id, login, forgot, reset, changePassword, profile, bin, sensorCreate, sensorData, employee, vehicle, vehicleLocation,
+module.exports = { vehicleTelemetry, refreshBody, collCreate, collReschedule, maintenance, sensorToggle, register, userCreate, userUpdate, userApprove, userPassword, id, login, forgot, reset, changePassword, profile, bin, sensorCreate, sensorData, employee, vehicle, vehicleLocation,
   schedule, timeSlot, routeGenerate, routeAssign, stopUpdate, issueReport, alertUpdate, settingsUpdate, train, optNum };

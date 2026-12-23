@@ -1,11 +1,12 @@
-const { Alert, Bin } = require('../models');
+const { Alert, Bin, Vehicle } = require('../models');
+const logger = require('../utils/logger');
 const { getSettings } = require('../utils/settings');
 const { dispatchAlert } = require('./notifyService');
 const sockets = require('../sockets');
 
 const LEVEL_TYPES = { nearly_full: 'warning', full: 'full', critical: 'critical' };
 const PRIORITY = { warning: 'medium', full: 'high', critical: 'critical', sensor_offline: 'high', collection_overdue: 'high',
-  vehicle_unavailable: 'medium', bin_issue: 'high', system: 'low' };
+  vehicle_unavailable: 'medium', bin_issue: 'high', system: 'low', gps_offline: 'high', maintenance_due: 'medium', route_problem: 'high' };
 const RANK = { warning: 1, full: 2, critical: 3 };
 
 /**
@@ -24,7 +25,10 @@ async function raise({ type, binId = null, vehicleId = null, message, level = nu
   const last = alert.last_notified_at ? Date.now() - new Date(alert.last_notified_at).getTime() : Infinity;
   if (created || last > cooldownMs) {
     const bin = binId ? await Bin.findById(binId).lean() : null;
-    await dispatchAlert(alert, bin).catch(() => {});
+    const vehicle = vehicleId ? await Vehicle.findById(vehicleId).lean() : null;
+    await Alert.updateOne({ _id: alert._id }, { last_notified_at: new Date() });
+    // Not awaited: a slow mail server must not delay the device's HTTP response.
+    dispatchAlert(alert, bin, vehicle).catch((e) => logger.warn('alert delivery failed:', e.message));
   }
   if (created) sockets.emit('admins', 'alert:new', JSON.parse(JSON.stringify({ ...alert, id: String(alert._id) })));
   return alert;
@@ -50,4 +54,15 @@ async function resolveForBin(binId, types) {
   await Alert.updateMany({ _id: { $in: open.map((a) => a._id) } }, { status: 'resolved', resolved_at: new Date() });
   sockets.emit('admins', 'alert:resolved', { ids: open.map((a) => String(a._id)) });
 }
-module.exports = { raise, evaluateBin, resolveForBin };
+async function resolveForVehicle(vehicleId, types) {
+  const open = await Alert.find({ vehicle_id: vehicleId, status: { $ne: 'resolved' }, type: { $in: types } }).select('_id').lean();
+  if (!open.length) return;
+  await Alert.updateMany({ _id: { $in: open.map((a) => a._id) } }, { status: 'resolved', resolved_at: new Date() });
+  sockets.emit('admins', 'alert:resolved', { ids: open.map((a) => String(a._id)) });
+}
+/** For periodic jobs: raise only if nothing identical is open, so they never re-notify every run. */
+async function raiseOnce(args) {
+  if (await Alert.exists({ status: { $ne: 'resolved' }, type: args.type, bin_id: args.binId || null, vehicle_id: args.vehicleId || null })) return null;
+  return raise(args);
+}
+module.exports = { raise, raiseOnce, evaluateBin, resolveForBin, resolveForVehicle };

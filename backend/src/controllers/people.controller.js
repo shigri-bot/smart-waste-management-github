@@ -1,5 +1,6 @@
 const bcrypt = require('bcryptjs');
-const { User, Employee, Vehicle, Route, Bin, WasteCollection, MaintenanceLog, AuditLog } = require('../models');
+const { User, Employee, Vehicle, Route, Bin, WasteCollection, MaintenanceLog, AuditLog, Sensor } = require('../models');
+const tracking = require('../services/trackingService');
 const { HttpError, asyncHandler, ok, idOrNull } = require('../utils/errors');
 const alertService = require('../services/alertService');
 const sockets = require('../sockets');
@@ -53,12 +54,14 @@ exports.empUpdate = asyncHandler(async (req, res) => {
   const set = { full_name: b.full_name, email: b.email, phone: b.phone || null, is_active: b.status !== 'inactive' };
   if (b.password) set.password_hash = await bcrypt.hash(b.password, 12);
   await User.updateOne({ _id: e.user_id }, set, { runValidators: true });
+  await sockets.refreshUser(e.user_id);
   ok(res, { message: 'Employee updated' });
 });
 exports.empDeactivate = asyncHandler(async (req, res) => {
   const e = await Employee.findByIdAndUpdate(req.params.id, { status: 'inactive' });
   if (!e) throw new HttpError(404, 'Employee not found');
   await User.updateOne({ _id: e.user_id }, { is_active: false });
+  await sockets.refreshUser(e.user_id);
   ok(res, { message: 'Employee deactivated' });
 });
 
@@ -72,6 +75,11 @@ async function vehView(vs) {
 }
 exports.vehList = asyncHandler(async (req, res) => {
   const f = req.query.status ? { status: String(req.query.status) } : {};
+  if (req.user.role === 'employee') { // drivers only see their own vehicle(s), not the whole fleet
+    const e = await Employee.findById(req.user.employee_id).select('vehicle_id').lean();
+    const active = await Route.find({ employee_id: req.user.employee_id, status: { $in: ['assigned', 'in_progress'] } }).select('vehicle_id').lean();
+    f._id = { $in: [e?.vehicle_id, ...active.map((r) => r.vehicle_id)].filter(Boolean) };
+  }
   ok(res, await vehView(await Vehicle.find(f).sort({ reg_number: 1 }).lean()));
 });
 exports.vehGet = asyncHandler(async (req, res) => {
@@ -95,27 +103,31 @@ exports.vehDeactivate = asyncHandler(async (req, res) => {
   if (!(await Vehicle.findByIdAndUpdate(req.params.id, { status: 'inactive' }))) throw new HttpError(404, 'Vehicle not found');
   ok(res, { message: 'Vehicle deactivated' });
 });
-/** Real GPS fix (driver's phone browser or tracker hardware). */
+/** GPS fix from the driver's phone browser (hardware trackers use /iot/vehicle-location). */
 exports.vehLocation = asyncHandler(async (req, res) => {
   const vid = req.params.id;
   if (req.user.role === 'employee') {
     const e = await Employee.findById(req.user.employee_id).select('vehicle_id').lean();
-    if (!e || String(e.vehicle_id) !== String(vid)) throw new HttpError(403, 'You can only report your own vehicle location');
+    const onRoute = await Route.exists({ employee_id: req.user.employee_id, vehicle_id: vid, status: 'in_progress' });
+    if (!onRoute && (!e || String(e.vehicle_id) !== String(vid))) throw new HttpError(403, 'You can only report your own vehicle location');
   } else if (!hasPermission(req.user, 'vehicles.manage')) throw new HttpError(403, 'Your account cannot set vehicle positions');
-  const r = await Vehicle.findByIdAndUpdate(vid, { last_lat: req.body.latitude, last_lng: req.body.longitude, last_location_at: new Date(), location_source: 'gps' });
-  if (!r) throw new HttpError(404, 'Vehicle not found');
-  sockets.broadcast('vehicle:update', { id: String(vid), lat: req.body.latitude, lng: req.body.longitude, source: 'gps' });
+  const vehicle = await Vehicle.findById(vid).lean();
+  if (!vehicle) throw new HttpError(404, 'Vehicle not found');
+  await tracking.recordPosition({ vehicle, source: 'gps', fix: { lat: req.body.latitude, lng: req.body.longitude, at: new Date(), accuracy: req.body.accuracy } });
   ok(res, { message: 'Location saved' });
 });
 /** Explicitly labelled simulation: moves the vehicle to its next pending stop. */
 exports.vehSimulate = asyncHandler(async (req, res) => {
+  if (await Sensor.exists({ vehicle_id: req.params.id, device_type: 'gps_tracker', is_simulated: false, is_active: true })) {
+    throw new HttpError(409, 'This vehicle has a hardware GPS tracker; simulated positions are disabled for it');
+  }
   const r = await Route.findOne({ vehicle_id: req.params.id, status: { $in: ['assigned', 'in_progress'] } }).sort({ _id: 1 }).lean();
   const stop = r?.stops.filter((s) => s.status === 'pending').sort((a, b) => a.stop_order - b.stop_order)[0];
   if (!stop) throw new HttpError(409, 'Vehicle has no pending stops to simulate');
   const bin = await Bin.findById(stop.bin_id).lean();
+  const vehicle = await Vehicle.findById(req.params.id).lean();
   const lat = bin.latitude + (Math.random() - 0.5) * 0.0006, lng = bin.longitude + (Math.random() - 0.5) * 0.0006;
-  await Vehicle.updateOne({ _id: req.params.id }, { last_lat: lat, last_lng: lng, last_location_at: new Date(), location_source: 'simulated' });
-  sockets.broadcast('vehicle:update', { id: String(req.params.id), lat, lng, source: 'simulated' });
+  await tracking.recordPosition({ vehicle, source: 'simulated', fix: { lat, lng, at: new Date(), speed: 0 } });
   ok(res, { lat, lng, source: 'simulated' });
 });
 

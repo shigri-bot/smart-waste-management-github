@@ -69,6 +69,7 @@ exports.update = asyncHandler(async (req, res) => {
   if (t.role === 'employee') await Employee.updateOne({ user_id: id, status: { $ne: 'on_leave' } }, { status: active ? 'active' : 'inactive' });
   await syncRoleTables(t._id, newRole);
   if (active === false || newRole !== t.role) await sessions.revokeAll(t._id);
+  await require('../sockets').refreshUser(id);
   await audit(req.user, 'user.update', id, { from: { role: t.role, permissions: t.permissions, is_active: t.is_active }, to: { role: newRole, permissions: newPerms, is_active: active } });
   ok(res, await view(id));
 });

@@ -15,6 +15,7 @@ import { Vehicles, VehicleDetails } from './pages/admin/Vehicles';
 import Predictions from './pages/admin/Predictions';
 import RoutesPage from './pages/admin/RoutesPage';
 import MapPage from './pages/admin/MapPage';
+import Tracking from './pages/admin/Tracking';
 import Schedules from './pages/admin/Schedules';
 import Collections from './pages/admin/Collections';
 import Alerts from './pages/admin/Alerts';
@@ -43,6 +44,7 @@ export default function App() {
             <Route path="monitoring" element={<Monitoring />} /><Route path="map" element={<MapPage />} /></Route>
           <Route element={<RequirePerm perm="employees.view" />}><Route path="employees" element={<Employees />} /><Route path="employees/:id" element={<EmployeeDetails />} /></Route>
           <Route element={<RequirePerm perm="vehicles.view" />}><Route path="vehicles" element={<Vehicles />} /><Route path="vehicles/:id" element={<VehicleDetails />} /></Route>
+          <Route element={<RequirePerm perm="vehicles.view" />}><Route path="tracking" element={<Tracking />} /></Route>
           <Route element={<RequirePerm perm="routes.view" />}><Route path="routes" element={<RoutesPage />} /></Route>
           <Route element={<RequirePerm perm="predictions.view" />}><Route path="predictions" element={<Predictions />} /></Route>
           <Route element={<RequirePerm perm="schedules.view" />}><Route path="schedules" element={<Schedules />} /></Route>

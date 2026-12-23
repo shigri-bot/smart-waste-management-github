@@ -21,4 +21,6 @@ Root shortcuts (each runs in its own terminal): `npm run setup` · `npm run db:p
 | `npm test` integration tests skipped | Set `API_TEST_URL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` with a running backend. |
 | ESP32: HTTP -1 / 401 / 422 | -1 = server unreachable from the device's network; 401 = wrong device key (rotate in Settings → IoT devices); 422 = distance outside 2–400 cm (check wiring). |
 
+Hardware and GPS problems: [hardware/troubleshooting.md](hardware/troubleshooting.md).
+
 If you hit an error that is not listed, the exact message plus the last ~20 log lines is usually enough to diagnose it.

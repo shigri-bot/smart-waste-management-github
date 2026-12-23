@@ -8,7 +8,7 @@ smart-waste-management/
   frontend/     React 18 + Vite + Tailwind + Recharts + Leaflet        (port 5173)
   backend/      Express + Socket.IO + JWT/RBAC + Mongoose                   (port 5000, Swagger at /api/docs)
   ai-service/   Flask + scikit-learn, independently deployable         (port 8000)
-  iot/esp32/    firmware (Arduino) + Node simulator
+  iot/          ESP32 firmware (bin, GPS), Node simulator, Traccar gateway
   database/     MongoDB collection & index documentation
   docs/         architecture, API, test plan
 ```
@@ -26,6 +26,7 @@ cp .env.example .env            # set JWT_SECRET (>=32 chars), MONGODB_URI, AI_S
 npm install
 npm run migrate                 # creates collections + indexes (also done on server start)
 npm run seed                    # admin, 3 drivers, 3 vehicles, 12 demo bins + 7 days of SIMULATED history
+npm run sim:trackers            # optional demo: SIMULATED GPS trackers
 npm start
 
 # 2. AI service (new terminal)
@@ -109,15 +110,20 @@ built-in planner and labelled "OR-Tools fallback". (The solver path itself is un
 | Sensor readings | `sensors.is_simulated` decides, server-side; every reading stores `is_simulated`; UI shows **Simulated / Hardware** tags |
 | AI predictions | `method` = `ml_model` or `baseline`; trained models carry MAE/RMSE and a *trained on simulated data* flag; UI says “estimate” |
 | Routes | Distance/time are **estimates** (haversine × road factor), never live traffic. Each route records which engine produced it (`ortools-gls`, `cheapest-insertion+2opt`, or a labelled fallback) |
-| Vehicle position | `gps` (driver’s phone browser or tracker POST) or `simulated` (admin button); both labelled |
+| Vehicle position | `hardware` (registered tracker), `gps` (driver’s phone browser) or `simulated`; all labelled |
 
-## Connecting a real ESP32
-1. Admin → *Bin management* → add a bin with an **IoT device ID** → copy the one-time device key.
-2. `iot/esp32/firmware/`: copy `config.example.h` → `config.h`, fill Wi-Fi, `API_URL`, device ID/key, calibration. Wire HC-SR04
-   (ECHO through a 5 V→3.3 V divider). Flash `smart_bin.ino` (Arduino IDE, ESP32 board package, ArduinoJson v7).
-3. Payload: `POST /api/iot/sensor-data` with header `X-Device-Key` and body `{deviceId, distance, wasteLevel?, timestamp?}`.
-   The server recomputes the level from `distance` with the bin’s calibration: `level = (empty − distance) / (empty − full) × 100`
-   (spec example: empty 100, distance 30 → 70 %). Use HTTPS in production and pin a CA in the firmware.
+## Connecting real hardware
+Full instructions: **[docs/hardware/](docs/hardware/README.md)** (parts, wiring, flashing, GPS trackers, free-service limits).
+
+1. Settings -> IoT devices -> *Add device* (leave *simulated* off), assign it to a bin or vehicle, copy the one-time key.
+2. Copy `config.example.h` to `config.h` in `iot/esp32/smart_bin/` or `iot/esp32/gps_tracker/` and fill it in.
+3. Flash with the Arduino IDE. Wire HC-SR04 ECHO through a 5 V to 3.3 V divider.
+
+The server computes the level: `level = (empty - distance) / (empty - full) * 100`.
+
+## Vehicle tracking
+*Vehicle Tracking* shows live positions (Moving / Stopped / Offline / Maintenance), driver, speed, fix status, route
+progress and history. Demo without hardware: `cd backend && npm run sim:trackers`, then `npm run simulate`.
 
 ## Configuration
 Backend `.env`: `MONGODB_URI`, `APP_TIMEZONE` (report/day grouping, default Asia/Karachi), optional `MQTT_*`, `JWT_SECRET`, `AI_SERVICE_URL/KEY`, `TWILIO_*`, `SMTP_*`, `CLIENT_ORIGIN`. Operational values
@@ -146,7 +152,6 @@ See `docs/TEST_PLAN.md` for the manual end-to-end checklist.
 ## Deployment
 Docker: put `JWT_SECRET` (32+ chars) and `AI_SERVICE_KEY` in a root `.env`, run `docker compose up --build`, then
 `docker compose exec backend node src/migrations/seed.js`. App at http://localhost:8080, API docs at :5000/api/docs.
-GitHub Actions (`.github/workflows/ci.yml`) runs all three test suites and the frontend build.
 
 Manual alternative:
 Build the SPA (`npm run build`, serve `dist/` behind nginx with `/api` and `/socket.io` proxied). Run the API with a process
@@ -157,4 +162,4 @@ Terminate TLS at the proxy and keep the AI service on a private network.
 - Swagger spec is a compact summary, not a full schema.
 - `npm run seed` only seeds an empty database (it skips when the admin already exists). This version stores ids as MongoDB ObjectIds; data from the earlier PostgreSQL version is not migrated.
 - No multi-document transactions: multi-step writes are ordered, conditional and compensated instead, so a crash between steps can leave a partial result (e.g. an unassigned collection row). A replica set + transactions would be the next hardening step.
-- Route distances are not road-network based (an OSRM/Google distance matrix would be the next step).
+- Route planning orders stops by straight-line distance. OSRM is used only to estimate the remaining distance on the tracking view; no live traffic.

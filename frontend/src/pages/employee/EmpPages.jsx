@@ -4,6 +4,7 @@ import { Crosshair } from 'lucide-react';
 import useFetch from '../../hooks/useFetch';
 import { get, post, put } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
+import { useSocketEvent } from '../../context/SocketContext';
 import { useToast } from '../../context/ToastContext';
 import MapView from '../../components/MapView';
 import DataTable from '../../components/DataTable';
@@ -50,6 +51,8 @@ export function RouteDetails() {
   const watch = useRef(null); const lastSent = useRef(0);
   const q = useFetch(() => get(`/routes/${id}`), [id]);
   const veh = useFetch(() => get('/vehicles'));
+  const track = useFetch(() => get(`/tracking/routes/${id}`), [id]);
+  useSocketEvent('route:updated', (p) => { if (p.id === id) { q.reload(); track.reload(); } });
 
   // Real device GPS (browser geolocation), sent at most every 20 s while the toggle is on.
   useEffect(() => {
@@ -58,7 +61,7 @@ export function RouteDetails() {
     if (!navigator.geolocation) { toast.error('This device does not support location.'); setGps(false); return undefined; }
     watch.current = navigator.geolocation.watchPosition((pos) => {
       if (Date.now() - lastSent.current < 20000) return; lastSent.current = Date.now();
-      post(`/vehicles/${route.vehicle_id}/location`, { latitude: pos.coords.latitude, longitude: pos.coords.longitude }).catch(() => {});
+      post(`/vehicles/${route.vehicle_id}/location`, { latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy }).catch(() => {});
     }, () => { toast.error('Location permission denied.'); setGps(false); }, { enableHighAccuracy: true });
     return () => navigator.geolocation.clearWatch(watch.current);
   }, [gps, q.data?.vehicle_id]); // eslint-disable-line
@@ -75,6 +78,9 @@ export function RouteDetails() {
           {r.status === 'assigned' && <button className="btn btn-primary w-full py-3" onClick={start}>Start route</button>}
           {r.status === 'in_progress' && <label className="card p-3 flex items-center gap-3 text-sm"><input type="checkbox" checked={gps} onChange={(e) => setGps(e.target.checked)} /><Crosshair size={16} />Share my live location with the control room (uses this device’s GPS)</label>}
           {r.status === 'completed' && <Card><p className="text-sm">Route completed {fmtDateTime(r.completed_at)}. Thank you.</p></Card>}
+          {track.data && (
+            <Card><p className="text-sm">{track.data.progress.percent}% done · GPS-measured {track.data.actual_distance_km} km{track.data.sources.includes('simulated') ? ' (SIMULATED)' : ''}
+              {track.data.remaining ? ` · ≈${track.data.remaining.km} km remaining (estimate)` : ''}</p></Card>)}
           <Card><MapView bins={bins} routes={[r]} vehicles={myVeh} base="/employee" height={300} /></Card>
           <Card title={`Stops (${r.stops.filter((s) => s.status !== 'pending').length}/${r.stops.length} done)`}>
             <ol className="divide-y divide-line/60">{r.stops.map((s) => (
@@ -89,7 +95,7 @@ export function RouteDetails() {
               </li>))}</ol>
           </Card>
         </div>
-        {modal && <StopModal {...modal} routeId={id} onClose={() => setModal(null)} onDone={q.reload} />}
+        {modal && <StopModal {...modal} routeId={id} onClose={() => setModal(null)} onDone={() => { q.reload(); track.reload(); }} />}
       </>);
     }}</Async>
   );

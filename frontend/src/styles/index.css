@@ -54,3 +54,8 @@ h1, h2, h3 { @apply font-display tracking-tight; }
   main { padding: 0 !important; } body { background: #fff; color: #000; }
   .card { border-color: #ccc; break-inside: avoid; }
 }
+
+/* Vehicle markers: colour + glyph per status (not colour alone); dashed ring = simulated position. */
+.veh { width: 30px; height: 30px; border-radius: 9999px; display: grid; place-items: center; font: 700 13px/1 sans-serif; color: #fff; background: rgb(var(--c)); border: 3px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,.45); }
+.veh.sim { border-style: dashed; }
+.veh.sel { outline: 3px solid rgb(var(--emerald)); outline-offset: 2px; }

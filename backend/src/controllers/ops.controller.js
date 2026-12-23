@@ -50,7 +50,8 @@ exports.routeDelete = asyncHandler(async (req, res) => {
 exports.routeStart = asyncHandler(async (req, res) => {
   const r = await Route.findOneAndUpdate({ _id: req.params.id, employee_id: req.user.employee_id, status: 'assigned' }, { status: 'in_progress', started_at: new Date() });
   if (!r) throw new HttpError(409, 'Route not found or not ready to start');
-  await Vehicle.updateOne({ _id: r.vehicle_id }, { status: 'on_route' });
+  await Vehicle.updateOne({ _id: r.vehicle_id }, { status: 'on_route', last_moved_at: new Date() });
+  sockets.emit('admins', 'route:updated', { id: String(r._id), status: 'in_progress', vehicle_id: String(r.vehicle_id) });
   await WasteCollection.updateMany({ route_id: r._id, status: 'assigned' }, { status: 'in_progress' });
   sockets.emit('admins', 'collection:update', { route_id: String(r._id) });
   ok(res, { message: 'Route started' });
@@ -72,11 +73,18 @@ exports.stopUpdate = asyncHandler(async (req, res) => {
     await Bin.updateOne({ _id: stop.bin_id }, { last_collected_at: new Date() });
     await alertService.resolveForBin(stop.bin_id, ['warning', 'full', 'critical', 'collection_overdue']);
   }
+  if (status === 'failed' && route.vehicle_id) {
+    const bin = await Bin.findById(stop.bin_id).lean();
+    await alertService.raise({ type: 'route_problem', vehicleId: route.vehicle_id, message: `Collection failed at ${bin?.name || 'a stop'} on "${route.name}". ${notes || ''}`.trim() });
+  }
   const done = route.stops.every((s) => s.status !== 'pending');
   if (done) {
     await Route.updateOne({ _id: route._id }, { status: 'completed', completed_at: new Date() });
-    await Vehicle.updateOne({ _id: route.vehicle_id }, { status: 'available' });
+    await Vehicle.updateOne({ _id: route.vehicle_id, status: 'on_route' }, { status: 'available' });
   }
+  const update = { id: String(route._id), status: done ? 'completed' : 'in_progress', vehicle_id: String(route.vehicle_id), stop_id: String(stop._id), stop_status: status };
+  sockets.emit('admins', 'route:updated', update);
+  sockets.emitTo(`employee:${route.employee_id}`, 'route:updated', update);
   sockets.emit('admins', 'collection:update', { bin_id: String(stop.bin_id), status });
   ok(res, { bin_id: stop.bin_id, route_done: done });
 });
@@ -201,8 +209,9 @@ exports.alertList = asyncHandler(async (req, res) => {
   if (req.query.priority) f.priority = String(req.query.priority);
   const rows = await Alert.find(f).sort({ created_at: -1 }).limit(300).lean();
   const bins = byId(await Bin.find({ _id: { $in: rows.map((a) => a.bin_id).filter(Boolean) } }).select('bin_code name location_text').lean());
+  const vehs = byId(await Vehicle.find({ _id: { $in: rows.map((a) => a.vehicle_id).filter(Boolean) } }).select('reg_number').lean());
   const deliveries = await Notification.find({ alert_id: { $in: rows.map((a) => a._id) }, channel: { $ne: 'in_app' } }).select('alert_id channel status detail').lean();
-  ok(res, rows.map((a) => { const b = bins.get(String(a.bin_id)); return { ...a, bin_code: b?.bin_code, bin_name: b?.name, location_text: b?.location_text,
+  ok(res, rows.map((a) => { const b = bins.get(String(a.bin_id)); return { ...a, reg_number: vehs.get(String(a.vehicle_id))?.reg_number || null, bin_code: b?.bin_code, bin_name: b?.name, location_text: b?.location_text,
     deliveries: deliveries.filter((d) => String(d.alert_id) === String(a._id)).map((d) => ({ channel: d.channel, status: d.status, detail: d.detail })) }; }));
 });
 exports.alertUpdate = asyncHandler(async (req, res) => {

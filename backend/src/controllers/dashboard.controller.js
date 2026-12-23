@@ -12,7 +12,7 @@ exports.admin = asyncHandler(async (_req, res) => {
     Bin.countDocuments(act), Bin.countDocuments({ ...act, status: { $ne: 'offline' } }), Bin.countDocuments({ ...act, status: 'full' }), Bin.countDocuments({ ...act, status: 'critical' }),
     Bin.countDocuments({ ...act, status: 'offline' }), Employee.countDocuments({ status: { $ne: 'inactive' } }), Vehicle.countDocuments({ status: 'available' }),
     WasteCollection.countDocuments({ status: { $in: ['pending', 'assigned', 'in_progress'] } }), WasteCollection.countDocuments({ status: 'collected' }),
-    Sensor.countDocuments({ is_simulated: true, is_active: true }), Sensor.countDocuments({ is_simulated: false, is_active: true })]);
+    Sensor.countDocuments({ is_simulated: true, is_active: true, device_type: { $ne: 'gps_tracker' } }), Sensor.countDocuments({ is_simulated: false, is_active: true, device_type: { $ne: 'gps_tracker' } })]);
   const cards = { total_bins, active_bins, full_bins, critical_bins, offline_bins, employees, available_vehicles, pending_collections, completed_collections, simulated_sensors, hardware_sensors };
 
   const since24 = new Date(Date.now() - 24 * 3600_000), since30 = D.days(D.ymd(Date.now() - 29 * 86400_000), D.ymd(Date.now()));

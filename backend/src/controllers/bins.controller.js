@@ -1,4 +1,6 @@
-const { Bin, Sensor, SensorReading, AiPrediction } = require('../models');
+const { Bin, Sensor, SensorReading, AiPrediction, Vehicle, DeviceEvent, DeviceTelemetry, AuditLog } = require('../models');
+const devices = require('../services/deviceService');
+const { hasPermission } = require('../middleware/auth');
 const { HttpError, asyncHandler, ok } = require('../utils/errors');
 const { randomKey, sha256 } = require('../utils/crypto');
 const { getSettings } = require('../utils/settings');
@@ -38,6 +40,7 @@ async function linkDevice(binId, deviceId) {
   if (!deviceId) return null;
   const ex = await Sensor.findOne({ device_id: deviceId }).lean();
   if (ex) {
+    if (ex.device_type === 'gps_tracker') throw new HttpError(409, 'That device is a GPS tracker, not a bin sensor');
     if (ex.bin_id && String(ex.bin_id) !== String(binId)) throw new HttpError(409, 'Device is already linked to another bin');
     await Sensor.updateMany({ bin_id: binId, _id: { $ne: ex._id } }, { $unset: { bin_id: 1 } });
     await Sensor.updateOne({ _id: ex._id }, { bin_id: binId });
@@ -75,39 +78,90 @@ exports.rotateKey = asyncHandler(async (req, res) => {
   const key = randomKey();
   const s = await Sensor.findOneAndUpdate({ bin_id: req.params.id }, { api_key_hash: sha256(key) });
   if (!s) throw new HttpError(404, 'This bin has no linked device');
+  await devices.logEvent(s._id, 'key_rotated', `by ${req.user.full_name}`);
   ok(res, { device_id: s.device_id, device_api_key: key });
 });
 
 // ---- IoT ingest (device authenticated) ----
 exports.ingest = asyncHandler(async (req, res) => ok(res, await binService.ingestReading(req.sensor, req.body), 201));
 
-// ---- device management ----
-exports.sensors = asyncHandler(async (_req, res) => {
+// ---- device management (bin sensors and GPS trackers) ----
+const typeOf = (s) => s.device_type || 'bin_sensor';
+const AREA = { bin_sensor: 'bins', gps_tracker: 'vehicles' };
+const mustManage = (req, type) => { if (!hasPermission(req.user, `${AREA[type]}.manage`)) throw new HttpError(403, `Your account does not have permission (${AREA[type]}.manage)`); };
+const mustView = (req, type) => { if (!hasPermission(req.user, `${AREA[type]}.view`)) throw new HttpError(403, `Your account does not have permission (${AREA[type]}.view)`); };
+
+async function deviceView(list) {
   const s = await getSettings();
-  const cutoff = Date.now() - Number(s.offline_minutes) * 60_000;
+  const bins = new Map((await Bin.find({ _id: { $in: list.map((x) => x.bin_id).filter(Boolean) } }).select('bin_code name').lean()).map((b) => [String(b._id), b]));
+  const vehs = new Map((await Vehicle.find({ _id: { $in: list.map((x) => x.vehicle_id).filter(Boolean) } }).select('reg_number').lean()).map((v) => [String(v._id), v]));
+  return list.map((x) => {
+    const limit = typeOf(x) === 'gps_tracker' ? Number(s.gps_offline_seconds) * 1000 : Number(s.offline_minutes) * 60_000;
+    return { id: x._id, device_id: x.device_id, device_type: typeOf(x), is_simulated: x.is_simulated, is_active: x.is_active, last_seen_at: x.last_seen_at || null,
+      rssi: x.last_rssi ?? null, firmware: x.firmware || null, uptime_s: x.last_uptime_s ?? null, battery_pct: x.last_battery_pct ?? null, temperature_c: x.last_temperature_c ?? null,
+      bin_id: x.bin_id || null, bin_code: bins.get(String(x.bin_id))?.bin_code || null, bin_name: bins.get(String(x.bin_id))?.name || null,
+      vehicle_id: x.vehicle_id || null, reg_number: vehs.get(String(x.vehicle_id))?.reg_number || null,
+      stale: !x.last_seen_at || Date.now() - new Date(x.last_seen_at).getTime() > limit };
+  });
+}
+exports.sensors = asyncHandler(async (req, res) => {
   const list = await Sensor.find().sort({ device_id: 1 }).lean();
-  const bins = await Bin.find({ _id: { $in: list.map((x) => x.bin_id).filter(Boolean) } }).select('bin_code name').lean();
-  const bm = new Map(bins.map((b) => [String(b._id), b]));
-  ok(res, list.map((x) => ({ id: x._id, device_id: x.device_id, is_simulated: x.is_simulated, is_active: x.is_active, last_seen_at: x.last_seen_at || null, rssi: x.last_rssi ?? null, firmware: x.firmware || null, uptime_s: x.last_uptime_s ?? null,
-    bin_id: x.bin_id || null, bin_code: bm.get(String(x.bin_id))?.bin_code || null, bin_name: bm.get(String(x.bin_id))?.name || null,
-    stale: !x.last_seen_at || new Date(x.last_seen_at).getTime() < cutoff })));
+  ok(res, await deviceView(list.filter((x) => hasPermission(req.user, `${AREA[typeOf(x)]}.view`))));
 });
+exports.sensorGet = asyncHandler(async (req, res) => {
+  const x = await Sensor.findById(req.params.id).lean();
+  if (!x) throw new HttpError(404, 'Device not found');
+  mustView(req, typeOf(x));
+  const [events, telemetry] = await Promise.all([
+    DeviceEvent.find({ sensor_id: x._id }).sort({ at: -1 }).limit(50).lean(),
+    DeviceTelemetry.find({ sensor_id: x._id }).sort({ at: -1 }).limit(100).lean(),
+  ]);
+  ok(res, { ...(await deviceView([x]))[0], events, telemetry });
+});
+
+/** Validate a bin/vehicle assignment for a device type; returns the fields to $set and $unset. */
+async function assignment(type, body, selfId) {
+  const set = {}, unset = {};
+  for (const [field, forType, Model, label] of [['bin_id', 'bin_sensor', Bin, 'bin'], ['vehicle_id', 'gps_tracker', Vehicle, 'vehicle']]) {
+    const value = body[field];
+    if (value === undefined) continue;
+    if (!value) { unset[field] = 1; continue; }
+    if (type !== forType) throw new HttpError(422, `A ${type.replace('_', ' ')} cannot be assigned to a ${label}`);
+    if (!(await Model.exists({ _id: value }))) throw new HttpError(404, `That ${label} does not exist`);
+    if (await Sensor.exists({ [field]: value, ...(selfId ? { _id: { $ne: selfId } } : {}) })) throw new HttpError(409, `That ${label} already has a device`);
+    set[field] = value;
+  }
+  return { set, unset };
+}
 exports.sensorCreate = asyncHandler(async (req, res) => {
-  const { device_id, bin_id, is_simulated } = req.body;
-  if (bin_id && !(await Bin.exists({ _id: bin_id }))) throw new HttpError(404, 'Bin not found');
-  if (bin_id && (await Sensor.exists({ bin_id }))) throw new HttpError(409, 'That bin already has a device');
+  const { device_id, device_type, is_simulated } = req.body;
+  mustManage(req, device_type);
+  const { set } = await assignment(device_type, req.body);
   const key = randomKey();
-  const s = await Sensor.create({ device_id, bin_id: bin_id || undefined, api_key_hash: sha256(key), is_simulated: !!is_simulated });
-  ok(res, { id: s._id, device_id, device_api_key: key }, 201);
+  const s = await Sensor.create({ device_id, device_type, ...set, api_key_hash: sha256(key), is_simulated: !!is_simulated });
+  await devices.logEvent(s._id, 'registered', `by ${req.user.full_name}`);
+  await AuditLog.create({ user_id: req.user.id, action: 'device.create', entity: 'device', entity_id: String(s._id), detail: { device_id, device_type } });
+  ok(res, { id: s._id, device_id, device_type, device_api_key: key }, 201);
 });
 exports.sensorUpdate = asyncHandler(async (req, res) => {
-  const s = await Sensor.findByIdAndUpdate(req.params.id, { is_active: !!req.body.is_active }, { new: true }).lean();
-  if (!s) throw new HttpError(404, 'Device not found');
-  ok(res, { id: s._id, is_active: s.is_active });
+  const x = await Sensor.findById(req.params.id).lean();
+  if (!x) throw new HttpError(404, 'Device not found');
+  mustManage(req, typeOf(x));
+  const { set, unset } = await assignment(typeOf(x), req.body, x._id);
+  if (req.body.is_active !== undefined) { set.is_active = req.body.is_active; if (!req.body.is_active) set.online = false; }
+  await Sensor.updateOne({ _id: x._id }, { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) });
+  const what = req.body.is_active === false ? 'disabled' : req.body.is_active === true ? 'enabled' : 'reassigned';
+  await devices.logEvent(x._id, what, `by ${req.user.full_name}`);
+  await AuditLog.create({ user_id: req.user.id, action: `device.${what}`, entity: 'device', entity_id: String(x._id) });
+  ok(res, { id: x._id, is_active: req.body.is_active ?? x.is_active });
 });
 exports.sensorRotate = asyncHandler(async (req, res) => {
+  const x = await Sensor.findById(req.params.id).lean();
+  if (!x) throw new HttpError(404, 'Device not found');
+  mustManage(req, typeOf(x));
   const key = randomKey();
-  const s = await Sensor.findByIdAndUpdate(req.params.id, { api_key_hash: sha256(key) });
-  if (!s) throw new HttpError(404, 'Device not found');
-  ok(res, { device_id: s.device_id, device_api_key: key });
+  await Sensor.updateOne({ _id: x._id }, { api_key_hash: sha256(key) });
+  await devices.logEvent(x._id, 'key_rotated', `by ${req.user.full_name}`);
+  await AuditLog.create({ user_id: req.user.id, action: 'device.key_rotated', entity: 'device', entity_id: String(x._id) });
+  ok(res, { device_id: x.device_id, device_api_key: key });
 });

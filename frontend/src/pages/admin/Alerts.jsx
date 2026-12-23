@@ -23,7 +23,7 @@ export default function Alerts() {
   const cols = [
     { key: 'id', label: 'Alert', render: (a) => `#${a.id}` }, { key: 'priority', label: 'Priority', render: (a) => <PriorityBadge priority={a.priority} /> },
     { key: 'type', label: 'Type', render: (a) => cap(a.type) },
-    { key: 'bin_name', label: 'Bin / location', render: (a) => (a.bin_code ? <div><div>{a.bin_name} <span className="text-muted">({a.bin_code})</span></div><div className="text-xs text-muted">{a.location_text}</div></div> : '—') },
+    { key: 'bin_name', label: 'Bin / vehicle', render: (a) => (a.reg_number ? <div>Vehicle {a.reg_number}</div> : a.bin_code ? <div><div>{a.bin_name} <span className="text-muted">({a.bin_code})</span></div><div className="text-xs text-muted">{a.location_text}</div></div> : '—') },
     { key: 'waste_level', label: 'Level', render: (a) => (a.waste_level == null ? '—' : `${Number(a.waste_level).toFixed(0)}%`) },
     { key: 'message', label: 'Message' }, { key: 'created_at', label: 'Raised', render: (a) => fmtDateTime(a.created_at) },
     { key: 'deliveries', label: 'SMS / email', sortable: false, render: (a) => <div className="flex flex-col gap-1">{a.deliveries.length === 0 ? '—' : [...new Map(a.deliveries.map((d) => [d.channel, d])).values()].map((d) => <span key={d.channel} title={d.detail}><Tone tone={DTONE[d.status]}>{d.channel} {d.status}</Tone></span>)}</div> },

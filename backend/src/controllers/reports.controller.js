@@ -81,7 +81,7 @@ const REPORTS = {
     return { title: 'AI prediction accuracy (1-hour horizon vs. real readings)', rows, columns: cols('method:Method', 'samples:Samples', 'mae:MAE (pts)', 'rmse:RMSE (pts)'), summary: { evaluated: sum(rows, 'samples') }, chart: { type: 'bar', x: 'method', series: ['mae', 'rmse'] } };
   },
   async sensor_connectivity() {
-    const sensors = await Sensor.find().sort({ device_id: 1 }).lean();
+    const sensors = await Sensor.find({ device_type: { $ne: 'gps_tracker' } }).sort({ device_id: 1 }).lean();
     const bins = new Map((await Bin.find({ _id: { $in: sensors.map((s) => s.bin_id).filter(Boolean) } }).select('bin_code').lean()).map((b) => [String(b._id), b.bin_code]));
     const counts = await SensorReading.aggregate([{ $match: { recorded_at: { $gt: new Date(Date.now() - 86400_000) } } }, { $group: { _id: '$sensor_id', n: { $sum: 1 } } }]);
     const rows = sensors.map((s) => ({ device_id: s.device_id, bin_code: bins.get(String(s.bin_id)) || null, source: s.is_simulated ? 'Simulated' : 'Hardware', last_seen_at: s.last_seen_at || null,

@@ -54,6 +54,18 @@
     {
       "key": "type",
       "value": ""
+    },
+    {
+      "key": "trackerKey",
+      "value": ""
+    },
+    {
+      "key": "deviceId",
+      "value": "BIN-101"
+    },
+    {
+      "key": "trackerId",
+      "value": "GPS-VEHICLE-001"
     }
   ],
   "item": [
@@ -450,92 +462,6 @@
                   "language": "json"
                 }
               }
-            }
-          }
-        }
-      ]
-    },
-    {
-      "name": "sensors",
-      "item": [
-        {
-          "name": "GET /sensors",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/sensors",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "sensors"
-              ]
-            }
-          }
-        },
-        {
-          "name": "POST /sensors",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/sensors",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "sensors"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"device_id\": \"BIN-101\",\n  \"is_simulated\": false\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "PUT /sensors/:id",
-          "request": {
-            "method": "PUT",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/sensors/{{id}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "sensors",
-                "{{id}}"
-              ]
-            }
-          }
-        },
-        {
-          "name": "POST /sensors/:id/rotate-key",
-          "request": {
-            "method": "POST",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/sensors/{{id}}/rotate-key",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "sensors",
-                "{{id}}",
-                "rotate-key"
-              ]
             }
           }
         }
@@ -2019,6 +1945,465 @@
                   "language": "json"
                 }
               }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "hardware and tracking",
+      "item": [
+        {
+          "name": "Bin reading",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Device-Key",
+                "value": "{{deviceKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/iot/sensor-data",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "iot",
+                "sensor-data"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"deviceId\": \"{{deviceId}}\",\n  \"distance\": 30,\n  \"rssi\": -60,\n  \"firmware\": \"postman\",\n  \"uptime\": 120\n}"
+            }
+          }
+        },
+        {
+          "name": "Bin sensor error heartbeat",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Device-Key",
+                "value": "{{deviceKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/iot/sensor-data",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "iot",
+                "sensor-data"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"deviceId\": \"{{deviceId}}\",\n  \"sensorError\": true\n}"
+            }
+          }
+        },
+        {
+          "name": "Bin invalid distance (expect 422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Device-Key",
+                "value": "{{deviceKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/iot/sensor-data",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "iot",
+                "sensor-data"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"deviceId\": \"{{deviceId}}\",\n  \"distance\": 999\n}"
+            }
+          }
+        },
+        {
+          "name": "GPS fix",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Device-Key",
+                "value": "{{trackerKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/iot/vehicle-location",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "iot",
+                "vehicle-location"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"deviceId\": \"{{trackerId}}\",\n  \"latitude\": 33.6844,\n  \"longitude\": 73.0479,\n  \"speed\": 24,\n  \"accuracy\": 8,\n  \"satellites\": 9\n}"
+            }
+          }
+        },
+        {
+          "name": "GPS no fix heartbeat",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Device-Key",
+                "value": "{{trackerKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/iot/vehicle-location",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "iot",
+                "vehicle-location"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"deviceId\": \"{{trackerId}}\",\n  \"fix\": false,\n  \"satellites\": 0\n}"
+            }
+          }
+        },
+        {
+          "name": "GPS 0,0 (expect 422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Device-Key",
+                "value": "{{trackerKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/iot/vehicle-location",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "iot",
+                "vehicle-location"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"deviceId\": \"{{trackerId}}\",\n  \"latitude\": 0,\n  \"longitude\": 0\n}"
+            }
+          }
+        },
+        {
+          "name": "Register GPS tracker",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sensors",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sensors"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"GPS-VEHICLE-001\",\n  \"device_type\": \"gps_tracker\",\n  \"vehicle_id\": \"{{vehicleId}}\",\n  \"is_simulated\": false\n}"
+            }
+          }
+        },
+        {
+          "name": "Register bin sensor",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sensors",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sensors"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"BIN-101\",\n  \"device_type\": \"bin_sensor\",\n  \"bin_id\": \"{{binId}}\",\n  \"is_simulated\": false\n}"
+            }
+          }
+        },
+        {
+          "name": "GET /sensors",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/sensors",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sensors"
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /sensors/{{id}}",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/sensors/{{id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sensors",
+                "{{id}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Disable device",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sensors/{{id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sensors",
+                "{{id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"is_active\": false\n}"
+            }
+          }
+        },
+        {
+          "name": "POST /sensors/{{id}}/rotate-key",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/sensors/{{id}}/rotate-key",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sensors",
+                "{{id}}",
+                "rotate-key"
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /tracking/vehicles",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/tracking/vehicles",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tracking",
+                "vehicles"
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /tracking/routes/{{id}}",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/tracking/routes/{{id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tracking",
+                "routes",
+                "{{id}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /vehicles/{{vehicleId}}/positions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/vehicles/{{vehicleId}}/positions?hours=8&size=200",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "vehicles",
+                "{{vehicleId}}",
+                "positions"
+              ],
+              "query": [
+                {
+                  "key": "hours",
+                  "value": "8"
+                },
+                {
+                  "key": "size",
+                  "value": "200"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /geo/search",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/geo/search?q=F-6 Markaz Islamabad",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "geo",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "F-6 Markaz Islamabad"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /geo/reverse",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/geo/reverse?lat=33.6844&lng=73.0479",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "geo",
+                "reverse"
+              ],
+              "query": [
+                {
+                  "key": "lat",
+                  "value": "33.6844"
+                },
+                {
+                  "key": "lng",
+                  "value": "73.0479"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /weather",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/weather",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "weather"
+              ]
             }
           }
         }

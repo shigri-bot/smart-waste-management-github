@@ -10,11 +10,12 @@ import DataTable from '../../components/DataTable';
 import MapView from '../../components/MapView';
 import { Async, Card, Empty, FormError, Input, Modal, PageHeader, Select, Tone, useConfirm, useForm } from '../../components/Ui';
 import { ago, cap, fmtDateTime } from '../../utils/format';
+import { sourceOf } from '../../utils/tracking';
 
 const TONE = { available: 'ok', assigned: 'info', on_route: 'warn', maintenance: 'bad', inactive: 'neutral' };
 const BLANK = { reg_number: '', vehicle_type: 'Compactor truck', capacity_liters: 6000, status: 'available', notes: '' };
 export const Position = ({ v }) => v.last_lat == null ? <span className="text-muted">No position</span>
-  : <span className="inline-flex items-center gap-2">{ago(v.last_location_at)}<Tone tone={v.location_source === 'simulated' ? 'warn' : 'ok'}>{v.location_source === 'simulated' ? 'Simulated' : 'GPS'}</Tone></span>;
+  : <span className="inline-flex items-center gap-2">{ago(v.last_location_at)}<Tone tone={sourceOf(v.location_source).tone}>{sourceOf(v.location_source).label}</Tone></span>;
 
 function VehicleForm({ veh, onDone, onClose }) {
   const toast = useToast();
@@ -55,7 +56,7 @@ export function Vehicles() {
   ];
   return (
     <>
-      <PageHeader title="Vehicles" subtitle="Real positions come from driver phones or GPS trackers; the pin button creates a labelled simulated position"
+      <PageHeader title="Vehicles" subtitle="Real positions come from GPS trackers (HARDWARE) or driver phones; the pin button creates a labelled simulated position"
         actions={manage && <button className="btn btn-primary" onClick={() => setEdit(null)}><Plus size={15} />Add vehicle</button>} />
       <Card><Async q={q}>{(rows) => <DataTable columns={cols} rows={rows} onRowClick={(v) => nav(`/admin/vehicles/${v.id}`)} />}</Async></Card>
       <Modal open={edit !== undefined} title={edit ? `Edit ${edit.reg_number}` : 'Add vehicle'} onClose={() => setEdit(undefined)}>

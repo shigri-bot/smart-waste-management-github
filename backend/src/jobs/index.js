@@ -1,4 +1,6 @@
-const { Bin, Sensor, WasteCollection, SensorReading } = require('../models');
+const { Bin, Sensor, WasteCollection, SensorReading, Vehicle, Route, MaintenanceLog } = require('../models');
+const devices = require('../services/deviceService');
+const { vehicleState } = require('../utils/gps');
 const ai = require('../services/aiClient');
 const { getSettings } = require('../utils/settings');
 const alertService = require('../services/alertService');
@@ -48,14 +50,55 @@ async function autoRetrain() {
     logger.info(`auto-retrain (${why}): ${r.trained ? `new model ${r.version}, MAE ${r.mae}, RMSE ${r.rmse}` : r.reason}`);
   }
 }
+/** Mark silent devices offline; alert when a vehicle's tracker goes quiet. */
+async function checkDevices() {
+  const s = await getSettings();
+  for (const d of await Sensor.find({ is_active: true, online: true }).lean()) {
+    const tracker = d.device_type === 'gps_tracker';
+    const limit = tracker ? Number(s.gps_offline_seconds) * 1000 : Number(s.offline_minutes) * 60_000;
+    if (d.last_seen_at && Date.now() - new Date(d.last_seen_at) <= limit) continue;
+    await Sensor.updateOne({ _id: d._id }, { online: false });
+    await devices.logEvent(d._id, 'offline');
+    sockets.broadcast('device:offline', { id: String(d._id), device_id: d.device_id, device_type: d.device_type || 'bin_sensor' });
+    if (!tracker || !d.vehicle_id) continue;
+    const v = await Vehicle.findById(d.vehicle_id).lean();
+    if (!v || ['maintenance', 'inactive'].includes(v.status)) continue;
+    sockets.broadcast('vehicle:status', { id: String(v._id), ...vehicleState(v, s) });
+    await alertService.raiseOnce({ type: 'gps_offline', vehicleId: v._id, message: `GPS tracker ${d.device_id} on ${v.reg_number} stopped reporting.` });
+  }
+}
+/** A vehicle on an active route that has not moved for a long time. */
+async function checkRoutes() {
+  const s = await getSettings();
+  const cutoff = Date.now() - Number(s.idle_alert_minutes) * 60_000;
+  for (const r of await Route.find({ status: 'in_progress' }).lean()) {
+    const v = r.vehicle_id ? await Vehicle.findById(r.vehicle_id).lean() : null;
+    if (!v?.last_moved_at || vehicleState(v, s).status !== 'stopped') continue;
+    if (Math.max(new Date(v.last_moved_at).getTime(), new Date(r.started_at).getTime()) > cutoff) continue;
+    await alertService.raiseOnce({ type: 'route_problem', vehicleId: v._id, message: `${v.reg_number} has not moved for ${s.idle_alert_minutes} minutes on route "${r.name}".` });
+  }
+}
+/** The newest maintenance record of each vehicle decides when the next one is due. */
+async function checkMaintenance() {
+  const today = new Date().toISOString().slice(0, 10);
+  for (const v of await Vehicle.find({ status: { $ne: 'inactive' } }).lean()) {
+    const last = await MaintenanceLog.findOne({ vehicle_id: v._id }).sort({ performed_on: -1, created_at: -1 }).lean();
+    if (!last?.next_due_on || last.next_due_on > today) await alertService.resolveForVehicle(v._id, ['maintenance_due']);
+    else await alertService.raiseOnce({ type: 'maintenance_due', vehicleId: v._id, message: `${v.reg_number} maintenance was due on ${last.next_due_on}.` });
+  }
+}
 const safe = (name, fn) => async () => { try { await fn(); } catch (e) { logger.warn(`job ${name} failed:`, e.message); } };
 
 function start() {
   setInterval(safe('offline', checkOffline), 60_000);
+  setInterval(safe('devices', checkDevices), 30_000);
+  setInterval(safe('routes', checkRoutes), 60_000);
+  setInterval(safe('maintenance', checkMaintenance), 60 * 60_000);
+  setTimeout(safe('maintenance', checkMaintenance), 20_000);
   setInterval(safe('overdue', checkOverdue), 10 * 60_000);
   // AI service may be down; the failure is logged and the dashboard simply shows older predictions.
   setInterval(safe('predictions', predictionService.refreshAll), 15 * 60_000);
   setTimeout(safe('predictions', predictionService.refreshAll), 15_000);
   setInterval(safe('auto-retrain', autoRetrain), 60 * 60_000);
 }
-module.exports = { start, checkOffline, checkOverdue, autoRetrain };
+module.exports = { start, checkDevices, checkRoutes, checkMaintenance, checkOffline, checkOverdue, autoRetrain };

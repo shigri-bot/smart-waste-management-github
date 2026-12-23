@@ -37,7 +37,7 @@ const fakeModel = () => new Proxy(function () {}, {
     return () => new Chain({ modifiedCount: 0, deletedCount: 0 });
   },
 });
-const NAMES = ['User', 'Admin', 'Vehicle', 'Employee', 'Bin', 'Sensor', 'SensorReading', 'AiPrediction', 'TimeSlot', 'Route', 'Schedule', 'WasteCollection', 'Alert', 'Notification', 'Report', 'Setting', 'AuditLog', 'MaintenanceLog', 'RefreshToken'];
+const NAMES = ['User', 'Admin', 'Vehicle', 'Employee', 'Bin', 'Sensor', 'SensorReading', 'AiPrediction', 'TimeSlot', 'Route', 'Schedule', 'WasteCollection', 'Alert', 'Notification', 'Report', 'Setting', 'AuditLog', 'MaintenanceLog', 'RefreshToken', 'VehiclePosition', 'DeviceEvent', 'DeviceTelemetry'];
 const fakeModels = Object.fromEntries(NAMES.map((n) => [n, fakeModel()]));
 const stubs = {
   mongoose: { Types: { ObjectId: class {} }, set() {}, connect: async () => {}, Schema: class {} },
@@ -56,12 +56,12 @@ process.env.MONGODB_URI = 'x'; process.env.JWT_SECRET = 'x'.repeat(40);
 global.fetch = async () => { throw new Error('fetch failed'); }; // AI service "down"
 
 const root = path.join(__dirname, '../src');
-const files = ['auth', 'bins', 'people', 'ops', 'dashboard', 'reports', 'users'].map((n) => require(path.join(root, `controllers/${n}.controller.js`)));
+const files = ['auth', 'bins', 'people', 'ops', 'dashboard', 'reports', 'users', 'tracking'].map((n) => require(path.join(root, `controllers/${n}.controller.js`)));
 const crypto = require(path.join(root, 'utils/crypto'));
 const body = { email: 'a@b.c', password: 'Passw0rd!', currentPassword: 'x', newPassword: 'Passw0rd!2', refresh_token: 'r'.repeat(30), token: 't'.repeat(30), full_name: 'N N', phone: '+92', role: 'viewer', permissions: ['bins.view'],
   is_active: true, status: 'collected', notes: 'n', date: '2026-12-20', bin_id: 'a'.repeat(24), employee_id: 'b'.repeat(24), vehicle_id: 'c'.repeat(24), device_id: 'D-1', distance: 30, timestamp: new Date().toISOString(),
   bin_code: 'B1', name: 'N', latitude: 33, longitude: 73, employee_code: 'E9', reg_number: 'R9', vehicle_type: 'T', capacity_liters: 100, shift: 'morning', collection_date: '2026-12-20', label: 'L', start_time: '08:00', end_time: '12:00',
-  issue: 'damaged', kind: 'service', description: 'abc', performed_on: '2026-12-01', include_simulated: false, min_level: 70, set_status: 'maintenance', is_simulated: false, message: 'm', address: 'a', scheduled_for: '2026-12-20' };
+  issue: 'damaged', kind: 'service', description: 'abc', performed_on: '2026-12-01', include_simulated: false, min_level: 70, device_type: 'bin_sensor', set_status: 'maintenance', is_simulated: false, message: 'm', address: 'a', scheduled_for: '2026-12-20' };
 let bad = 0, total = 0;
 (async () => {
   for (const m of ['doc', 'null']) {
@@ -95,6 +95,9 @@ let bad = 0, total = 0;
     ['predictionService.latestPerBin', () => S('services/predictionService').latestPerBin()],
     ['sessionService.issue', () => S('services/sessionService').issue(generic(), 'ua')],
     ['jobs.checkOffline', () => S('jobs').checkOffline()],
+    ['jobs.checkDevices', () => S('jobs').checkDevices()],
+    ['jobs.checkRoutes', () => S('jobs').checkRoutes()],
+    ['jobs.checkMaintenance', () => S('jobs').checkMaintenance()],
     ['jobs.checkOverdue', () => S('jobs').checkOverdue()],
     ['jobs.autoRetrain', () => S('jobs').autoRetrain()],
   ];

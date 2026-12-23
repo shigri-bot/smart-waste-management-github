@@ -24,6 +24,15 @@ function BinForm({ bin, onDone, onClose }) {
     toast.success(bin ? 'Bin updated' : 'Bin registered');
     if (r.device_api_key) setKey({ id: v.device_id, key: r.device_api_key }); else { onDone(); onClose(); }
   });
+  // Nominatim: one request per click, never as-you-type.
+  const lookup = async () => {
+    try {
+      const [hit] = await get('/geo/search', { q: f.v.location_text });
+      if (!hit) return toast.error('No match. Enter the coordinates manually.');
+      f.setV((v) => ({ ...v, latitude: hit.lat, longitude: hit.lng }));
+      return toast.info(`Found: ${hit.name} (© OpenStreetMap contributors). Check it is the right spot.`);
+    } catch (e) { return toast.error(e.friendly); }
+  };
   if (key) return (
     <div><p className="text-sm mb-2">Device <strong>{key.id}</strong> was created. Copy its key into the ESP32 <code>config.h</code> now — it is shown only once.</p>
       <code className="block p-3 rounded bg-tint break-all text-sm select-all">{key.key}</code>
@@ -33,7 +42,8 @@ function BinForm({ bin, onDone, onClose }) {
     <form onSubmit={save}>
       <div className="grid sm:grid-cols-2 gap-x-4">
         <Input label="Bin ID" required {...f.bind('bin_code')} /><Input label="Name" required {...f.bind('name')} />
-        <div className="sm:col-span-2"><Input label="Location / address" {...f.bind('location_text')} /></div>
+        <div className="sm:col-span-2"><Input label="Location / address" {...f.bind('location_text')} />
+          <button type="button" className="btn btn-sm mb-3" disabled={(f.v.location_text || '').length < 3} onClick={lookup}>Find coordinates from address</button></div>
         <Input label="Latitude" type="number" step="any" required {...f.bind('latitude')} /><Input label="Longitude" type="number" step="any" required {...f.bind('longitude')} />
         <Input label="Capacity (liters)" type="number" min="1" {...f.bind('capacity_liters')} />
         <Input label="IoT device ID" hint="ESP32 identifier, e.g. BIN-013. A key is generated for new devices." {...f.bind('device_id')} />

@@ -1,8 +1,8 @@
 const router = require('express').Router();
 const { authenticate, authorize, requirePermission, canView } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
-const { deviceAuth } = require('../middleware/deviceAuth');
-const { authLimiter, iotLimiter } = require('../middleware/security');
+const { deviceAuth, trackerAuth } = require('../middleware/deviceAuth');
+const { authLimiter, iotLimiter, iotIpLimiter } = require('../middleware/security');
 const v = require('../validators');
 const { z } = require('zod');
 const auth = require('../controllers/auth.controller');
@@ -13,6 +13,7 @@ const dash = require('../controllers/dashboard.controller');
 const reports = require('../controllers/reports.controller');
 const sensorsRoute = require('../controllers/bins.controller');
 const users = require('../controllers/users.controller');
+const track = require('../controllers/tracking.controller');
 
 const any = [authenticate];
 /** P('bins.manage') -> must hold that permission (admin always does; drivers never). V('bins.view') -> drivers may read, staff need the permission. */
@@ -35,11 +36,22 @@ router.put('/auth/profile', ...any, validate(v.profile), auth.updateProfile);
 router.put('/auth/password', ...any, validate(v.changePassword), auth.changePassword);
 
 // ---- IoT ----
-router.post('/iot/sensor-data', iotLimiter, validate(v.sensorData), deviceAuth, bins.ingest);
-router.get('/sensors', ...P('bins.view'), sensorsRoute.sensors);
-router.post('/sensors', ...P('bins.manage'), validate(v.sensorCreate), bins.sensorCreate);
-router.put('/sensors/:id', ...P('bins.manage'), idParam, validate(v.sensorToggle), bins.sensorUpdate);
-router.post('/sensors/:id/rotate-key', ...P('bins.manage'), idParam, bins.sensorRotate);
+router.post('/iot/sensor-data', iotIpLimiter, iotLimiter, validate(v.sensorData), deviceAuth, bins.ingest);
+router.post('/iot/vehicle-location', iotIpLimiter, iotLimiter, validate(v.vehicleTelemetry), trackerAuth, track.ingest);
+// One device registry for bin sensors and GPS trackers; the controller narrows by device type.
+router.get('/sensors', ...P('bins.view', 'vehicles.view'), sensorsRoute.sensors);
+router.get('/sensors/:id', ...P('bins.view', 'vehicles.view'), idParam, bins.sensorGet);
+router.post('/sensors', ...P('bins.manage', 'vehicles.manage'), validate(v.sensorCreate), bins.sensorCreate);
+router.put('/sensors/:id', ...P('bins.manage', 'vehicles.manage'), idParam, validate(v.sensorToggle), bins.sensorUpdate);
+router.post('/sensors/:id/rotate-key', ...P('bins.manage', 'vehicles.manage'), idParam, bins.sensorRotate);
+
+// ---- live tracking, maps and free external services ----
+router.get('/tracking/vehicles', ...P('vehicles.view'), track.fleet);
+router.get('/tracking/routes/:id', ...V('routes.view'), idParam, track.routeTracking);
+router.get('/vehicles/:id/positions', ...P('vehicles.view'), idParam, track.history);
+router.get('/geo/search', ...P('bins.manage', 'settings.manage'), track.geoSearch);
+router.get('/geo/reverse', ...P('bins.manage', 'vehicles.view', 'settings.manage'), track.geoReverse);
+router.get('/weather', ...any, track.weather);
 
 // ---- bins (employees may read) ----
 router.get('/bins', ...V('bins.view'), bins.list);

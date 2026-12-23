@@ -13,7 +13,7 @@ export default function MapPage() {
     return { bins, vehicles, routes: routes.filter((r) => ['assigned', 'in_progress'].includes(r.status)), settings };
   });
   useSocketEvent('bin:update', (p) => q.setData((d) => d && ({ ...d, bins: d.bins.map((b) => (b.id === p.id ? { ...b, waste_level: p.waste_level, status: p.status } : b)) })));
-  useSocketEvent('vehicle:update', (p) => q.setData((d) => d && ({ ...d, vehicles: d.vehicles.map((v) => (v.id === p.id ? { ...v, last_lat: p.lat, last_lng: p.lng, location_source: p.source, last_location_at: new Date().toISOString() } : v)) })));
+  useSocketEvent('vehicle:update', (p) => q.setData((d) => d && ({ ...d, vehicles: d.vehicles.map((v) => (v.id === p.id ? { ...v, last_lat: p.lat, last_lng: p.lng, location_source: p.source, last_location_at: p.last_location_at || new Date().toISOString() } : v)) })));
   return (
     <>
       <PageHeader title="Interactive map" subtitle="All active bins, vehicles with a known position, and assigned routes"
