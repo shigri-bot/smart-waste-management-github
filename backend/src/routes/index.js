@@ -48,6 +48,7 @@ router.post('/sensors/:id/rotate-key', ...P('bins.manage', 'vehicles.manage'), i
 // ---- live tracking, maps and free external services ----
 router.get('/tracking/vehicles', ...P('vehicles.view'), track.fleet);
 router.get('/tracking/routes/:id', ...V('routes.view'), idParam, track.routeTracking);
+router.get('/vehicles/:id/today', ...P('vehicles.view'), idParam, track.today);
 router.get('/vehicles/:id/positions', ...P('vehicles.view'), idParam, track.history);
 router.get('/geo/search', ...P('bins.manage', 'settings.manage'), track.geoSearch);
 router.get('/geo/reverse', ...P('bins.manage', 'vehicles.view', 'settings.manage'), track.geoReverse);

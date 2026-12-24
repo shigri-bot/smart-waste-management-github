@@ -21,7 +21,7 @@ async function route(points) {
     const out = await queue(() => getJson(`${base}/route/v1/driving/${coords}?overview=full&geometries=geojson`));
     const r = out.routes?.[0];
     if (out.code !== 'Ok' || !r) throw new Error(out.code || 'no route');
-    return seen.set(key, { distance_km: r.distance / 1000, duration_min: r.duration / 60, geometry: r.geometry.coordinates.map(([lng, lat]) => [lat, lng]) });
+    return seen.set(key, { distance_km: r.distance / 1000, duration_min: r.duration / 60, legs: (r.legs || []).map((l) => ({ distance_km: l.distance / 1000, duration_min: l.duration / 60 })), geometry: r.geometry.coordinates.map(([lng, lat]) => [lat, lng]) });
   } catch (e) {
     coolUntil = Date.now() + 60_000;
     logger.warn('OSRM unavailable, using straight-line estimate:', e.message);

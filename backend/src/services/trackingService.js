@@ -1,5 +1,6 @@
 /** Vehicle positions from hardware trackers, simulators and drivers' phones all go through recordPosition(). */
-const { Vehicle, VehiclePosition, Route, Sensor, Employee, User, Bin } = require('../models');
+const { Vehicle, VehiclePosition, Route, Sensor, Employee, User, Bin, WasteCollection } = require('../models');
+const { startOfToday } = require('../utils/dates');
 const { getSettings } = require('../utils/settings');
 const { haversine } = require('../utils/geo');
 const { trackStep, vehicleState } = require('../utils/gps');
@@ -84,6 +85,31 @@ function progress(stops) {
   return { total, completed, failed, pending: total - completed - failed, percent: total ? Math.round(((completed + failed) / total) * 100) : 0 };
 }
 
+/** Road distance per leg from OSRM, or a labelled straight-line estimate when OSRM is off or unreachable. */
+async function estimate(points, settings) {
+  const road = await routing.route(points);
+  if (road) return { km: round(road.distance_km), duration_min: Math.round(road.duration_min), method: 'osrm-road-estimate', geometry: road.geometry,
+    legs: (road.legs || []).map((l) => round(l.distance_km)) };
+  const straight = points.slice(1).map((p, i) => haversine(points[i], p));
+  const factor = Number(settings.road_factor);
+  return { km: round(straight.reduce((a, b) => a + b, 0) * factor), duration_min: null, method: 'straight-line-estimate',
+    geometry: points.map((p) => [p.lat, p.lng]), legs: straight.map((km) => round(km * factor)) };
+}
+
+/** What one vehicle did since midnight: GPS distance (jitter and jumps ignored) and a speed history. */
+async function todaySummary(vehicleId) {
+  const from = startOfToday();
+  const rows = await VehiclePosition.find({ vehicle_id: vehicleId, recorded_at: { $gte: from } }).sort({ recorded_at: 1 }).limit(30000).lean();
+  let anchor = null, km = 0;
+  for (const r of rows) {
+    const step = trackStep(anchor, { lat: r.location.coordinates[1], lng: r.location.coordinates[0], at: r.recorded_at, accuracy: r.accuracy_m, hdop: r.hdop });
+    km += step.km; anchor = step.anchor || anchor;
+  }
+  return { since: from, distance_km: round(km), fixes: rows.length, simulated: rows.some((r) => r.source === 'simulated'),
+    max_speed_kmh: rows.reduce((m, r) => Math.max(m, r.speed_kmh || 0), 0),
+    series: thin(rows, 240).map((r) => ({ at: r.recorded_at, speed_kmh: r.speed_kmh ?? 0 })) };
+}
+
 /** Everything the tracking page needs about every vehicle that is not retired. */
 async function fleet() {
   const settings = await getSettings();
@@ -115,36 +141,44 @@ const thin = (rows, max) => (rows.length <= max ? rows : rows.filter((_, i) => i
 
 async function routeTracking(route) {
   const settings = await getSettings();
-  const depot = { lat: Number(settings.depot_lat), lng: Number(settings.depot_lng) };
-  const [bins, vehicle, rows] = await Promise.all([
+  const depot = { name: settings.depot_name || 'Depot', lat: Number(settings.depot_lat), lng: Number(settings.depot_lng) };
+  const [bins, vehicle, rows, done] = await Promise.all([
     Bin.find({ _id: { $in: route.stops.map((s) => s.bin_id) } }).lean(),
     route.vehicle_id ? Vehicle.findById(route.vehicle_id).lean() : null,
     VehiclePosition.find({ route_id: route._id }).sort({ recorded_at: 1 }).limit(20000).lean(),
+    WasteCollection.find({ route_id: route._id }).lean(),
   ]);
   const bm = new Map(bins.map((b) => [id(b._id), b]));
+  const times = new Map(done.filter((c) => c.route_stop_id && c.collected_at).map((c) => [id(c.route_stop_id), c.collected_at]));
   const stops = [...route.stops].sort((a, b) => a.stop_order - b.stop_order).map((s) => {
     const b = bm.get(id(s.bin_id)) || {};
-    return { id: id(s._id), order: s.stop_order, status: s.status, bin_id: id(s.bin_id), name: b.name, bin_code: b.bin_code, lat: b.latitude, lng: b.longitude };
+    return { id: id(s._id), order: s.stop_order, status: s.status, bin_id: id(s.bin_id), name: b.name, bin_code: b.bin_code, lat: b.latitude, lng: b.longitude,
+      done_at: s.status === 'pending' ? null : times.get(id(s._id)) || null };
   });
-  const pending = stops.filter((s) => s.status === 'pending' && s.lat != null);
+  const located = stops.filter((s) => s.lat != null);
+  const pending = located.filter((s) => s.status === 'pending');
 
-  let remaining = null;
+  // The whole trip: depot -> every stop in order -> depot.
+  let planned = null;
+  if (located.length) {
+    const e = await estimate([depot, ...located, depot], settings);
+    const names = [depot.name, ...located.map((s) => s.name), depot.name];
+    planned = { ...e, legs: e.legs.map((km, i) => ({ from: names[i], to: names[i + 1], km })) };
+  }
+
+  let remaining = null, next = null;
   if (['assigned', 'in_progress'].includes(route.status)) {
     const start = route.status === 'in_progress' && vehicle?.last_lat != null ? { lat: vehicle.last_lat, lng: vehicle.last_lng } : depot;
-    const points = [start, ...pending, depot];
-    const road = await routing.route(points);
-    let straight = 0;
-    for (let i = 1; i < points.length; i++) straight += haversine(points[i - 1], points[i]);
-    remaining = road ? { km: round(road.distance_km), duration_min: Math.round(road.duration_min), method: 'osrm-road-estimate', geometry: road.geometry }
-      : { km: round(straight * Number(settings.road_factor)), duration_min: null, method: 'straight-line-estimate', geometry: points.map((p) => [p.lat, p.lng]) };
+    remaining = await estimate([start, ...pending, depot], settings);
+    if (pending[0]) next = { name: pending[0].name, order: pending[0].order, km: remaining.legs[0] ?? null };
   }
   return {
     id: id(route._id), name: route.name, status: route.status, vehicle_id: id(route.vehicle_id), started_at: route.started_at || null, completed_at: route.completed_at || null,
-    progress: progress(route.stops), stops,
-    planned_distance_km: route.total_distance_km ?? null,
+    progress: progress(route.stops), stops, depot,
+    planned_distance_km: route.total_distance_km ?? null, planned,
     actual_distance_km: round(route.actual_distance_km || 0), gps_points: route.gps_points || 0, sources: route.track_sources || [],
-    remaining,
+    remaining, next,
     path: thin(rows, 1500).map((p) => ({ lat: p.location.coordinates[1], lng: p.location.coordinates[0], at: p.recorded_at, source: p.source })),
   };
 }
-module.exports = { recordPosition, recordNoFix, fleet, routeTracking, progress, livePayload };
+module.exports = { recordPosition, recordNoFix, fleet, routeTracking, todaySummary, progress, livePayload };

@@ -36,6 +36,8 @@ exports.history = asyncHandler(async (req, res) => {
     speed_kmh: r.speed_kmh ?? null, accuracy_m: r.accuracy_m ?? null, satellites: r.satellites ?? null, source: r.source, route_id: r.route_id })) });
 });
 
+exports.today = asyncHandler(async (req, res) => ok(res, await tracking.todaySummary(req.params.id)));
+
 exports.routeTracking = asyncHandler(async (req, res) => {
   const route = await Route.findById(req.params.id).lean();
   if (!route || (req.user.role === 'employee' && String(route.employee_id) !== String(req.user.employee_id))) throw new HttpError(404, 'Route not found');

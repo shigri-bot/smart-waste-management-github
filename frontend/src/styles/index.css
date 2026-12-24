@@ -59,3 +59,8 @@ h1, h2, h3 { @apply font-display tracking-tight; }
 .veh { width: 30px; height: 30px; border-radius: 9999px; display: grid; place-items: center; font: 700 13px/1 sans-serif; color: #fff; background: rgb(var(--c)); border: 3px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,.45); }
 .veh.sim { border-style: dashed; }
 .veh.sel { outline: 3px solid rgb(var(--emerald)); outline-offset: 2px; }
+.stop-pin { width: 26px; height: 26px; border-radius: 9999px; display: grid; place-items: center; font: 700 12px/1 sans-serif; color: #fff; background: #d67b14; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
+.stop-collected { background: #1f9d6b; }
+.stop-failed { background: #a01932; }
+.stop-start { background: #14342b; }
+.stop-dest { background: #dc2626; }

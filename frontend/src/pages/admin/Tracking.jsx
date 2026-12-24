@@ -3,6 +3,7 @@ import useFetch from '../../hooks/useFetch';
 import { get } from '../../services/api';
 import { useSocket, useSocketEvent } from '../../context/SocketContext';
 import TrackingMap from '../../components/TrackingMap';
+import { TruckCard, LivePanel, RouteHistory } from '../../components/MapPanels';
 import { Async, Card, Empty, PageHeader, Tone } from '../../components/Ui';
 import { cap, fmtDateTime } from '../../utils/format';
 import { VEH_STATUS, FIX_LABEL, sourceOf, filterFleet, mergeVehicle, lastUpdate } from '../../utils/tracking';
@@ -60,6 +61,11 @@ function RouteCard({ t }) {
         <Row k="Estimate method" v={!t.remaining ? '—' : t.remaining.method === 'osrm-road-estimate' ? 'Road distance (OSRM, no traffic)' : 'Straight line × road factor'} />
         <Row k="Started" v={fmtDateTime(t.started_at)} />
       </div>
+      {t.planned && (
+        <table className="table w-full mt-3 text-sm">
+          <thead><tr><th className="text-left">From</th><th className="text-left">To</th><th className="text-right">Distance</th></tr></thead>
+          <tbody>{t.planned.legs.map((l, i) => <tr key={i}><td>{l.from}</td><td>{l.to}</td><td className="text-right">≈{l.km} km</td></tr>)}</tbody>
+        </table>)}
       <ol className="mt-3 text-sm">{t.stops.map((s) => <li key={s.id} className="flex justify-between py-1 border-b border-line/60"><span>{s.order}. {s.name}</span><Tone tone={s.status === 'collected' ? 'ok' : s.status === 'failed' ? 'bad' : 'neutral'}>{cap(s.status)}</Tone></li>)}</ol>
     </Card>
   );
@@ -72,6 +78,7 @@ export default function Tracking() {
   const [filters, setFilters] = useState({ q: '', driver: '', status: '' });
   const [tracking, setTracking] = useState(null);
   const [trail, setTrail] = useState([]);
+  const [today, setToday] = useState(null);
   const q = useFetch(async () => { const [fleet, settings] = await Promise.all([get('/tracking/vehicles'), get('/settings/public')]); return { fleet, settings }; });
   const selected = q.data?.fleet.find((v) => v.id === sel) || null;
   const routeId = selected?.route?.id || null;
@@ -83,12 +90,27 @@ export default function Tracking() {
   }, [routeId]);
   useEffect(() => { setTracking(null); loadRoute(); }, [loadRoute]);
 
+  const picked = useRef(false);
+  const wantedVehicle = useRef(sel); wantedVehicle.current = sel;
+  // Open on the vehicle that is out working, so the map is filled in without a click.
+  useEffect(() => {
+    if (picked.current || !q.data?.fleet.length) return;
+    picked.current = true;
+    const f = q.data.fleet;
+    setSel((f.find((v) => v.route?.status === 'in_progress') || f.find((v) => v.lat != null) || f[0]).id);
+  }, [q.data]);
+  const loadToday = useCallback(() => {
+    if (!sel) return setToday(null);
+    return get(`/vehicles/${sel}/today`).then((t) => { if (wantedVehicle.current === sel) setToday(t); }).catch(() => setToday(null));
+  }, [sel]);
+  useEffect(() => { setToday(null); loadToday(); }, [loadToday]);
+
   // Sockets push positions; the timer only refreshes what ages by itself (offline status, distances).
   useEffect(() => {
     if (!live) return undefined;
-    const t = setInterval(() => { q.reload(); loadRoute(); }, 30000);
+    const t = setInterval(() => { q.reload(); loadRoute(); loadToday(); }, 30000);
     return () => clearInterval(t);
-  }, [live, loadRoute]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [live, loadRoute, loadToday]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const apply = (p) => {
     if (!live) return;
@@ -98,7 +120,7 @@ export default function Tracking() {
   useSocketEvent('vehicle:update', apply);
   useSocketEvent('vehicle:status', apply);
   useSocketEvent('route:updated', () => { if (live) { q.reload(); loadRoute(); } });
-  const toggle = (on) => { setLive(on); if (on) { q.reload(); loadRoute(); } };
+  const toggle = (on) => { setLive(on); if (on) { q.reload(); loadRoute(); loadToday(); } };
   const set = (k) => (e) => setFilters((f) => ({ ...f, [k]: e.target.value }));
 
   return (
@@ -113,7 +135,21 @@ export default function Tracking() {
         const drivers = [...new Set(fleet.map((v) => v.driver_name).filter(Boolean))].sort();
         const depot = [Number(settings.depot_lat), Number(settings.depot_lng)];
         return (
-          <div className="grid gap-4 xl:grid-cols-4">
+          <div className="space-y-4">
+            <Card>
+              {/* panels float over the map on wide screens and stack under it on small ones */}
+              <div className="relative isolate">
+                <TrackingMap vehicles={shown} selected={selected} onSelect={setSel} tracking={tracking} depot={depot} trail={trail.length ? trail : tracking?.path || []} />
+                {selected && (
+                  <div className="grid gap-3 mt-3 md:grid-cols-2 lg:mt-0 lg:block lg:absolute lg:inset-0 lg:z-[1000] lg:pointer-events-none">
+                    <div className="lg:absolute lg:left-3 lg:top-3 lg:w-64 lg:max-h-[616px] lg:overflow-auto"><TruckCard vehicle={selected} tracking={tracking} /></div>
+                    <div className="lg:absolute lg:right-3 lg:top-3 lg:w-72 lg:max-h-[430px] lg:overflow-auto lg:pointer-events-auto"><LivePanel vehicle={selected} tracking={tracking} today={today} /></div>
+                    <div className="md:col-span-2 lg:absolute lg:right-3 lg:bottom-6 lg:left-[280px]"><RouteHistory today={today} tracking={tracking} /></div>
+                  </div>)}
+              </div>
+              <div className="flex flex-wrap gap-3 mt-3 text-xs">{Object.values(VEH_STATUS).map((s) => <Tone key={s.label} tone={s.tone}>{s.label}</Tone>)}<span className="text-muted">Green = planned route · black = GPS trail · dashed blue = still to drive · S = source · ⚑ = destination · dashed ring = simulated</span></div>
+            </Card>
+          <div className="grid gap-4 xl:grid-cols-3">
             <div className="space-y-4">
               <Card title={`Vehicles (${shown.length}/${fleet.length})`}>
                 <input className="input mb-2" placeholder="Search vehicle, driver, device" aria-label="Search vehicles" value={filters.q} onChange={set('q')} />
@@ -141,14 +177,11 @@ export default function Tracking() {
                 </Card>)}
               <Weather />
             </div>
-            <div className="xl:col-span-3 space-y-4">
-              <Card>
-                <TrackingMap vehicles={shown} selected={selected} onSelect={setSel} tracking={tracking} depot={depot} trail={trail.length ? trail : tracking?.path || []} />
-                <div className="flex flex-wrap gap-3 mt-3 text-xs">{Object.values(VEH_STATUS).map((s) => <Tone key={s.label} tone={s.tone}>{s.glyph} {s.label}</Tone>)}<span className="text-muted">Dashed ring = simulated · solid line = GPS trail · dashed blue = estimated remaining route</span></div>
-              </Card>
+            <div className="xl:col-span-2 space-y-4">
               {tracking && <RouteCard t={tracking} />}
               {selected && !selected.route && <Card><Empty title="No assigned or active route for this vehicle" /></Card>}
             </div>
+          </div>
           </div>);
       }}</Async>
     </>

@@ -19,6 +19,7 @@ Success is `201`. Errors: `401` key, `403` wrong type or vehicle, `409` unassign
 | `GET /tracking/vehicles` | current state of the fleet |
 | `GET /tracking/routes/:id` | stops, progress, GPS distance, remaining estimate, path |
 | `GET /vehicles/:id/positions?from&to&hours&page&size` | GPS history |
+| `GET /vehicles/:id/today` | distance driven since midnight and speed history |
 | `GET /geo/search?q=`, `GET /geo/reverse?lat&lng` | Nominatim proxy ([policy](https://operations.osmfoundation.org/policies/nominatim/)) |
 | `GET /weather` | Open-Meteo forecast for the depot |
 
